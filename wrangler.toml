@@ -1,11 +1,22 @@
 # Cloudflare Pages project config (ARCHITECTURE.md D14: Cloudflare Pages, not Vercel).
 #
-# The Pages Git integration reads this file for the output directory. The build
-# command itself is set once in the Pages dashboard: `npm run build:site`.
-# Node comes from `.nvmrc`, which the Pages build image reads, so the deploy
-# builds on the same Node as CI.
+# The Pages Git integration reads this file for the output directory and bindings. The build
+# command itself is set once in the Pages dashboard: `npm run build:site`. Node comes from
+# `.nvmrc`, which the Pages build image reads, so the deploy builds on the same Node as CI.
 #
 # `name` must match the Pages project name created in the dashboard.
 name = "4waychess"
 pages_build_output_dir = "./build"
 compatibility_date = "2026-12-04"
+# Better Auth (functions/api, apps/api) uses Node built-ins that Workers provides behind this flag.
+compatibility_flags = ["nodejs_compat"]
+
+# Accounts database (ARCHITECTURE.md D4/D5). The API creates its own tables on first use
+# (apps/api/src/migrate.ts) and keeps its session secret in the database unless the project
+# sets BETTER_AUTH_SECRET, so a fresh database needs no manual step. Without this binding /api
+# answers 503 and the rest of the site works as before.
+[[d1_databases]]
+binding = "DB"
+database_name = "4waychess-accounts"
+database_id = "2c309134-e1e4-4dc9-9f8b-09b21c4ee5e1"
+migrations_dir = "migrations"

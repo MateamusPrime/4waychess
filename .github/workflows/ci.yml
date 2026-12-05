@@ -40,3 +40,8 @@ jobs:
       # D14), so a change that breaks the deploy fails here first.
       - name: Build site
         run: npm run build:site
+
+      # Bundles functions/ (the accounts API) the way Pages does, so an import
+      # that cannot resolve in the Workers runtime fails here, not on deploy.
+      - name: Build functions
+        run: npx wrangler pages functions build --outdir "$RUNNER_TEMP/functions" --compatibility-flags nodejs_compat

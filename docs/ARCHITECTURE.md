@@ -160,12 +160,14 @@ precisely where a web-only PWA on iOS is weakest.
 
 ---
 
-## 5. Data split — OPEN (D5)
+## 5. Data split — DECIDED for now (D5)
 
 Live game state and product data have different shapes. Either one datastore holds both (simpler, fewer
 moving parts) or the realtime store holds live games while Postgres holds accounts, finished games,
 ratings, achievements, and analytics (better tools, but a sync boundary — and sync boundaries are where
-bugs live). No decision yet.
+bugs live). Decided for now: one store, Cloudflare D1, for accounts, settings and finished games
+(see the register). The browser keeps its own copy and stays the source the app reads from, so play never
+waits on the network; the realtime question is reopened only when realtime play arrives.
 
 ---
 
@@ -189,8 +191,8 @@ free but cheatable and inconsistent; server-side is fair but costs CPU per game.
 | D1 | Realtime backend | **SPIKE** — timeboxed SpacetimeDB spike in parallel with Phase 0, explicitly testing the React Native client path. Decide with evidence at Phase 4. |
 | D2 | Board renderer | **DECIDED** — one Skia renderer, shared. Native on mobile, CanvasKit on web. |
 | D3 | Mobile strategy | **DECIDED** — Expo / React Native. Board shared via Skia; chrome native per platform. |
-| D4 | Auth provider, and guest play before signup | **OPEN** — Phase 3. Guest play itself is decided: yes. |
-| D5 | One datastore or two | **OPEN** — Phase 3/4 |
+| D4 | Auth provider, and guest play before signup | **DECIDED** — Better Auth (email and password) on the same Cloudflare Pages deploy, under `/api/auth`. Guest play first; signing in CLAIMS the guest id, so pre-signup history follows the account. Code: `apps/api`, client `packages/store/src/cloud.ts`. |
+| D5 | One datastore or two | **DECIDED for now** — one: Cloudflare D1 (`4waychess-accounts`) holds accounts, settings and finished games. Revisit only if realtime play (D1, Phase 4) needs its own store. Schema in `migrations/`, applied by the API itself on first use. |
 | D6 | Bot execution: client or server | **OPEN** — moot until Phase 4 |
 | D7 | First online mode | **DECIDED** — correspondence first. Realtime follows. |
 | D8 | Rating system for 4-player FFA | **OPEN** — model chosen in Phase 3, ships Phase 6. See RISKS.md R3. |

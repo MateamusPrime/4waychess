@@ -20,3 +20,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Cloudflare local dev state and secrets
+.wrangler/
+.dev.vars

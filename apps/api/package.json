@@ -1,0 +1,19 @@
+{
+  "name": "@4wc/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Accounts API (ARCHITECTURE.md D4/D5): Better Auth plus profile, settings and game history on Cloudflare D1. Served by Pages Functions from functions/.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@4wc/engine": "*",
+    "@4wc/store": "*",
+    "@4wc/ui-core": "*",
+    "better-auth": "^1.7.29"
+  }
+}

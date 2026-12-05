@@ -74,11 +74,21 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .setting { display: flex; justify-content: space-between; align-items: center;
              padding: 5px 0; gap: 8px; font-size: 13px; }
-  input[type="text"] {
+  input[type="text"], input[type="email"], input[type="password"] {
     font: inherit; color: var(--text); background: var(--panel);
     border: 1px solid var(--panel-brd); border-radius: 8px; padding: 7px 10px;
   }
-  input[type="text"]:focus { outline: none; border-color: var(--accent); }
+  input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
+    outline: none; border-color: var(--accent);
+  }
+
+  /* Account (shown only when the deployment has accounts set up) */
+  #account { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--panel-brd); }
+  #account[hidden], #accountIn[hidden], #authForm[hidden] { display: none; }
+  #authForm { display: grid; gap: 6px; }
+  #authForm input { width: 100%; min-width: 0; }
+  #accountWho { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  #accountMsg:empty { display: none; }
 
   /* Recent games */
   .hrow { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px;
@@ -183,6 +193,24 @@
           <button id="saveName">Save</button>
         </div>
         <div class="sub" id="guestNote" style="margin:6px 0 0"></div>
+        <div id="account" hidden>
+          <form id="authForm" autocomplete="on">
+            <input id="authEmail" type="email" autocomplete="username" placeholder="Email"
+                   aria-label="Email" required maxlength="254">
+            <input id="authPassword" type="password" autocomplete="current-password"
+                   placeholder="Password (8 or more characters)" aria-label="Password"
+                   required minlength="8" maxlength="128">
+            <div class="row" style="gap:6px">
+              <button type="submit" class="primary" id="signIn">Sign in</button>
+              <button type="button" id="signUp">Create account</button>
+            </div>
+          </form>
+          <div class="row" id="accountIn" hidden style="gap:6px">
+            <span id="accountWho"></span>
+            <button type="button" id="signOut">Sign out</button>
+          </div>
+          <div class="sub" id="accountMsg" role="status" aria-live="polite" style="margin:6px 0 0"></div>
+        </div>
       </div>
       <div class="panel">
         <h3>Players</h3>

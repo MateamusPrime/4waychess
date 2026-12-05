@@ -91,6 +91,7 @@ packages/
   pieces/  rating/  store/
 apps/
   web/           web client
+  api/           accounts API (Better Auth + D1), served at /api by functions/
   trainer/       live move trainer for standard chess, Stockfish in a Web Worker (/trainer on the deploy)
 docs/
   RULES.md       the full ruleset specification
@@ -119,9 +120,11 @@ node packages/engine/src/tools/differential-cli.ts 1000000
 
 ## Deploying
 
-The site is a static build: the web client at `/` and the trainer at `/trainer`.
-`npm run build:site` assembles both into `build/`, and CI runs that same build on
-every push, so a broken deploy shows up as a red check before it ships.
+The site is a static build, the web client at `/` and the trainer at `/trainer`,
+plus the accounts API at `/api` (Pages Functions in `functions/`, code in `apps/api`).
+`npm run build:site` assembles the static part into `build/`, and CI runs that same
+build and bundles the functions on every push, so a broken deploy shows up as a red
+check before it ships.
 
 It deploys to **Cloudflare Pages** (`docs/ARCHITECTURE.md` D14), configured by
 `wrangler.toml`. One-time setup in the Cloudflare dashboard:
@@ -133,6 +136,27 @@ It deploys to **Cloudflare Pages** (`docs/ARCHITECTURE.md` D14), configured by
 4. No environment variables are needed. Node comes from `.nvmrc`.
 5. Save and deploy. Every push to `main` then deploys, and every PR gets a preview URL.
 6. Optional: **Custom domains → Set up a custom domain** to move the domain over.
+
+### Accounts
+
+Accounts live in the D1 database bound as `DB` in `wrangler.toml`. Nothing else needs
+setting up: on its first request the API creates its tables (`migrations/`, recorded in
+wrangler's own `d1_migrations` table) and a random session secret it keeps in the
+database. Setting a `BETTER_AUTH_SECRET` of 32 or more characters in the Pages project
+overrides that secret (it signs everyone out once). Without the binding, `/api` answers
+503 and the account panel stays hidden, so the site still works as a static game.
+
+To try it locally against a local database:
+
+```bash
+npm run build:site
+npx wrangler pages dev build      # http://localhost:8788, D1 kept in .wrangler/
+```
+
+Password sign-in hashes with PBKDF2 (100,000 rounds, about 15 ms of CPU). Workers'
+free plan allows 10 ms per request, so if sign-ins start failing with Cloudflare error
+1102, move to Workers Paid or lower `PBKDF2_ITERATIONS` in `apps/api/src/password.ts`
+(old hashes keep working). There is no password reset yet; it needs an email sender.
 
 `vercel.json` is the old host's config. It stays until the Pages deploy is live
 and the domain points at it, then it can be deleted along with the Vercel project.
