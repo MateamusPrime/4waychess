@@ -29,8 +29,9 @@ import { PIECE_FILL_RULE, PIECE_PATHS, PIECE_VIEWBOX } from '@4wc/pieces';
 import { PERSONALITIES, PERSONALITY_IDS, makeBot, wantsResign } from '@4wc/bots';
 import type { Bot, Difficulty, PersonalityId } from '@4wc/bots';
 import { localPersistence, storageKV } from '@4wc/store';
-import type { GameRecord, Profile, SeatRecord } from '@4wc/store';
+import type { AccountSession, AccountState, GameRecord, Profile, SeatRecord } from '@4wc/store';
 import { GameAudio } from './audio.ts';
+import { mountAccountPanel } from './account.ts';
 import { computeHint, reviewItem } from './analysis.ts';
 import type { AnalysisReply, AnalysisRequest, WireMove, WireVerdict } from './analysis.ts';
 
@@ -66,6 +67,9 @@ const persistence = localPersistence(storageKV(globalThis.localStorage ?? {
   random: () => Math.random(),
 });
 let profile: Profile | null = null;
+/** Accounts, when this deployment has them (account.ts). Null until the panel is mounted. */
+let account: AccountSession | null = null;
+let accountState: AccountState = { kind: 'unavailable' };
 
 /**
  * Replay mode. When set, the board renders a stored game instead of the live one and every
@@ -671,6 +675,7 @@ function saveFinishedGame(): void {
   };
 
   void persistence.games.save(record).then(refreshHistory);
+  void account?.gameFinished(record);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1153,6 +1158,7 @@ function buildChrome(): void {
     btn.addEventListener('click', () => {
       settings = { ...settings, themeId: btn.dataset.theme as UserSettings['themeId'] };
       saveSettings(store, settings);
+      void account?.settingsChanged(settings);
       applyTheme();
       syncChrome();
     });
@@ -1173,6 +1179,7 @@ function buildChrome(): void {
     (document.getElementById(`s-${key}`) as HTMLInputElement).addEventListener('change', (e) => {
       settings = { ...settings, [key]: (e.target as HTMLInputElement).checked };
       saveSettings(store, settings);
+      void account?.settingsChanged(settings);
       audio.enabled = settings.sound;
       syncChrome();
     });
@@ -1259,6 +1266,8 @@ function buildChrome(): void {
     void persistence.profiles.rename(nameInput.value).then((p) => {
       profile = p;
       nameInput.value = p.name;
+      void account?.renamed(p.name);
+      updateGuestNote();
       syncChrome();
     });
   };
@@ -1268,21 +1277,55 @@ function buildChrome(): void {
   });
 }
 
-/** Load the guest profile and history. Async, so the board is playable before it resolves. */
-function bootPersistence(): void {
-  void persistence.profiles.ensureGuest().then((p) => {
+function updateGuestNote(): void {
+  const note = document.getElementById('guestNote');
+  if (note === null || profile === null) return;
+  note.textContent = accountState.kind === 'signedIn'
+    ? 'Your games are saved to your account and on this device.'
+    : accountState.kind === 'signedOut'
+      ? 'Playing as a guest. Sign in to keep your games on every device.'
+      : 'Playing as a guest — your games are saved on this device.';
+}
+
+/** (Re)load the local profile into the "You" panel. */
+function loadProfile(): Promise<void> {
+  return persistence.profiles.ensureGuest().then((p) => {
     profile = p;
     const input = document.getElementById('playerName') as HTMLInputElement | null;
     if (input !== null) input.value = p.name;
-    const note = document.getElementById('guestNote');
-    if (note !== null) {
-      note.textContent = p.guest
-        ? 'Playing as a guest — your games are saved on this device.'
-        : `Signed in as ${p.name}.`;
-    }
+    updateGuestNote();
     syncChrome();
   });
+}
+
+/** After a sync: the account's settings, name and history may have replaced this device's. */
+function adoptSynced(): void {
+  settings = loadSettings(store);
+  audio.enabled = settings.sound;
+  for (const input of document.querySelectorAll<HTMLInputElement>('#settings input[type="checkbox"]')) {
+    const key = input.id.slice(2) as keyof UserSettings;
+    input.checked = settings[key] === true;
+  }
+  applyTheme();
+  void loadProfile();
   refreshHistory();
+}
+
+/**
+ * Load the guest profile and history, then accounts if this deployment has them. Async, so the
+ * board is playable before any of it resolves.
+ */
+function bootPersistence(): void {
+  void loadProfile();
+  refreshHistory();
+  account = mountAccountPanel(persistence, {
+    currentName: () => profile?.name ?? '',
+    onSynced: adoptSynced,
+    onState: (s) => {
+      accountState = s;
+      updateGuestNote();
+    },
+  });
 }
 
 /* ------------------------------------------------------------------ *
