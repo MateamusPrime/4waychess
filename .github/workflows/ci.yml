@@ -35,3 +35,8 @@ jobs:
       # differential sweep against the naive generator, the ARCHITECTURE.md §1
       # purity check, and the apps/web esbuild bundle.
       - run: npm test
+
+      # The exact build Cloudflare Pages runs (wrangler.toml, ARCHITECTURE.md
+      # D14), so a change that breaks the deploy fails here first.
+      - name: Build site
+        run: npm run build:site

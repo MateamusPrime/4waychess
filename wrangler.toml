@@ -1,0 +1,11 @@
+# Cloudflare Pages project config (ARCHITECTURE.md D14: Cloudflare Pages, not Vercel).
+#
+# The Pages Git integration reads this file for the output directory. The build
+# command itself is set once in the Pages dashboard: `npm run build:site`.
+# Node comes from `.nvmrc`, which the Pages build image reads, so the deploy
+# builds on the same Node as CI.
+#
+# `name` must match the Pages project name created in the dashboard.
+name = "4waychess"
+pages_build_output_dir = "./build"
+compatibility_date = "2026-12-04"
