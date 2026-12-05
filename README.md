@@ -117,6 +117,26 @@ Deep correctness sweep:
 node packages/engine/src/tools/differential-cli.ts 1000000
 ```
 
+## Deploying
+
+The site is a static build: the web client at `/` and the trainer at `/trainer`.
+`npm run build:site` assembles both into `build/`, and CI runs that same build on
+every push, so a broken deploy shows up as a red check before it ships.
+
+It deploys to **Cloudflare Pages** (`docs/ARCHITECTURE.md` D14), configured by
+`wrangler.toml`. One-time setup in the Cloudflare dashboard:
+
+1. **Workers & Pages → Create → Pages → Connect to Git**, pick this repository.
+2. Project name `4waychess` (must match `name` in `wrangler.toml`).
+3. Production branch `main`. Framework preset **None**.
+   Build command `npm run build:site`. Build output directory `build`.
+4. No environment variables are needed. Node comes from `.nvmrc`.
+5. Save and deploy. Every push to `main` then deploys, and every PR gets a preview URL.
+6. Optional: **Custom domains → Set up a custom domain** to move the domain over.
+
+`vercel.json` is the old host's config. It stays until the Pages deploy is live
+and the domain points at it, then it can be deleted along with the Vercel project.
+
 ## License
 
 Source-available for reading and evaluation. See `LICENSE`. Not open source.

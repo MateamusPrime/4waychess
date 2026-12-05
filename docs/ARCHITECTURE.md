@@ -199,7 +199,7 @@ free but cheatable and inconsistent; server-side is fair but costs CPU per game.
 | D11 | Themes: all three, user-selectable, Midnight default | **DECIDED** |
 | D12 | Orientation: viewing player always at bottom; hotseat rotates to next human | **DECIDED** |
 | D13 | Team: solo (you + me), no hard deadline | **DECIDED** — scope for sustainable increments; stage art rather than batch it |
-| D14 | Web host | **DECIDED** — Cloudflare Pages, **not Vercel**. Vercel's free plan forbids commercial use and is enforced; this project is commercial by design. See COSTS.md. |
+| D14 | Web host | **DECIDED** — Cloudflare Pages, **not Vercel**. Vercel's free plan forbids commercial use and is enforced; this project is commercial by design. See COSTS.md. Config: `wrangler.toml`; setup steps in README "Deploying". |
 | D15 | Mobile store order | **DECIDED** — Android first. Removes the macOS build dependency (you are on Windows) and Apple's $99/yr from the first mobile release. iOS follows once the app has proven itself. |
 
 ### Consequences of D2 + D3
