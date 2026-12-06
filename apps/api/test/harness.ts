@@ -89,3 +89,43 @@ export function record(id: string, opts: { seed?: number; plies?: number; profil
     endedAtMs: opts.endedAtMs ?? 2_000,
   };
 }
+
+export const RESET_ENV = { RESEND_API_KEY: 're_test_key', EMAIL_FROM: '4-Way Chess <noreply@example.com>' };
+
+export interface SentEmail {
+  authorization: string | null;
+  from: string;
+  to: string[];
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/**
+ * Stand in for the email service: replaces the global fetch (which only email.ts uses on the
+ * server) and records each message sent to Resend. `status` makes the service refuse.
+ */
+export function mailbox(opts: { status?: number } = {}) {
+  const sent: SentEmail[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url !== 'https://api.resend.com/emails') throw new Error(`unexpected fetch to ${url}`);
+    const b = JSON.parse(String(init.body));
+    sent.push({ authorization: new Headers(init.headers).get('authorization'), ...b });
+    const status = opts.status ?? 200;
+    return new Response(JSON.stringify(status === 200 ? { id: `msg-${sent.length}` } : { message: 'nope' }), { status });
+  }) as typeof fetch;
+  return {
+    sent,
+    /** The reset token in the newest email's link. */
+    lastToken(): string {
+      const m = /#reset=([A-Za-z0-9_-]+)/.exec(sent.at(-1)?.text ?? '');
+      if (m === null) throw new Error('no reset link was sent');
+      return m[1]!;
+    },
+    restore() {
+      globalThis.fetch = real;
+    },
+  };
+}
