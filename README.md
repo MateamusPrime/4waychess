@@ -127,7 +127,8 @@ build and bundles the functions on every push, so a broken deploy shows up as a 
 check before it ships.
 
 It deploys to **Cloudflare Pages** (`docs/ARCHITECTURE.md` D14), configured by
-`wrangler.toml`. One-time setup in the Cloudflare dashboard:
+`wrangler.toml`, and is live at https://4waychess.pages.dev. The project is already set
+up; these were the one-time steps in the Cloudflare dashboard:
 
 1. **Workers & Pages → Create → Pages → Connect to Git**, pick this repository.
 2. Project name `4waychess` (must match `name` in `wrangler.toml`).
@@ -153,13 +154,11 @@ npm run build:site
 npx wrangler pages dev build      # http://localhost:8788, D1 kept in .wrangler/
 ```
 
-Password sign-in hashes with PBKDF2 (100,000 rounds, about 15 ms of CPU). Workers'
-free plan allows 10 ms per request, so if sign-ins start failing with Cloudflare error
-1102, move to Workers Paid or lower `PBKDF2_ITERATIONS` in `apps/api/src/password.ts`
-(old hashes keep working). There is no password reset yet; it needs an email sender.
-
-`vercel.json` is the old host's config. It stays until the Pages deploy is live
-and the domain points at it, then it can be deleted along with the Vercel project.
+Password sign-in hashes with PBKDF2 (100,000 rounds). Sign-up works on Workers' free
+plan (checked on the live site, December 2026), which allows 10 ms of CPU per request.
+If sign-ins ever start failing with Cloudflare error 1102, move to Workers Paid or lower
+`PBKDF2_ITERATIONS` in `apps/api/src/password.ts` (old hashes keep working). There is no
+password reset or account deletion yet; reset needs an email sender.
 
 ## License
 
