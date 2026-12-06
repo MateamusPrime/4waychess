@@ -2,7 +2,8 @@
  * The accounts API, served by Cloudflare Pages Functions at /api/* (functions/api/[[path]].ts).
  *
  *   /api/auth/*            Better Auth: sign-up/email, sign-in/email, sign-out, get-session …
- *   GET   /api/health      { ok, accounts } — whether a database is bound
+ *   GET   /api/health      { ok, accounts, passwordReset } — whether a database is bound and
+ *                          whether reset emails can be sent (email.ts)
  *   GET   /api/me          the signed-in user and the guest ids they have claimed
  *   PATCH /api/me          { name } — change the display name
  *   GET   /api/settings    stored settings, or null
@@ -21,12 +22,14 @@ import type { UserSettings } from '@4wc/ui-core';
 import { makeAuth } from './auth.ts';
 import type { Auth } from './auth.ts';
 import type { D1Like } from './d1.ts';
+import { emailSender } from './email.ts';
+import type { EmailEnv } from './email.ts';
 import { authSecret, ensureSchema } from './migrate.ts';
 import {
   BadRequest, LIMITS, isValidId, parseGameRecord, parseName, parseSettings,
 } from './records.ts';
 
-export interface Env {
+export interface Env extends EmailEnv {
   DB?: D1Like;
   /** Optional: overrides the secret the database makes for itself (migrate.ts). */
   BETTER_AUTH_SECRET?: string;
@@ -241,18 +244,26 @@ async function route(c: Ctx, method: string, parts: string[]): Promise<Response>
     'not found');
 }
 
-export async function handle(req: Request, env: Env): Promise<Response> {
+export async function handle(
+  req: Request, env: Env, waitUntil?: (task: Promise<unknown>) => void,
+): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '');
   const configured = env.DB !== undefined;
 
-  if (path === '/api/health') return json({ ok: true, accounts: configured });
+  const sendEmail = emailSender(env);
+  if (path === '/api/health') {
+    return json({ ok: true, accounts: configured, passwordReset: configured && sendEmail !== null });
+  }
   if (!path.startsWith('/api/')) return error(404, 'not found');
   if (!configured) return error(503, 'accounts are not set up on this deployment yet');
 
   const db = env.DB!;
   await ensureSchema(db);
-  const auth = makeAuth({ DB: db, BETTER_AUTH_SECRET: await authSecret(db, env.BETTER_AUTH_SECRET) }, url.origin);
+  const auth = makeAuth(
+    { DB: db, BETTER_AUTH_SECRET: await authSecret(db, env.BETTER_AUTH_SECRET), sendEmail, waitUntil },
+    url.origin,
+  );
   if (path === '/api/auth' || path.startsWith('/api/auth/')) return auth.handler(req);
 
   const method = req.method.toUpperCase();

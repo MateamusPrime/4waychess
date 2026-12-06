@@ -2,12 +2,12 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readPgn4, serializeFen4 } from '@4wc/engine';
 import {
-  AccountError, CLAIM_BATCH, accountErrorMessage, accountSession, accountsClient, localPersistence,
-  memoryKV, syncAccount,
+  AccountError, CLAIM_BATCH, RESET_LINK_EXPIRED, accountErrorMessage, accountSession, accountsClient,
+  localPersistence, memoryKV, syncAccount,
 } from '@4wc/store';
 import type { AccountState, SyncResult } from '@4wc/store';
 import { handle } from '../src/handler.ts';
-import { device, record, server } from './harness.ts';
+import { RESET_ENV, device, mailbox, record, server } from './harness.ts';
 import type { TestFetch } from './harness.ts';
 
 /**
@@ -240,5 +240,55 @@ describe('client behaviour', () => {
     const { env } = server();
     await assert.rejects(syncAccount(localDevice(), client(device(env))),
       (e: unknown) => e instanceof AccountError && e.status === 401);
+  });
+});
+
+describe('forgotten password (what the web app drives)', () => {
+  test('offered only when the deployment can send email', async () => {
+    const plain = accountSession(localDevice(), client(device(server().env)));
+    await plain.boot();
+    assert.equal(plain.state.kind, 'signedOut');
+    assert.equal(plain.canResetPassword, false);
+
+    const withEmail = accountSession(localDevice(), client(device(server(RESET_ENV).env)));
+    await withEmail.boot();
+    assert.equal(withEmail.canResetPassword, true);
+
+    const none = accountsClient(async () => new Response('<html>404</html>', { status: 404 }));
+    assert.deepEqual(await none.features(), { accounts: false, passwordReset: false });
+  });
+
+  test('request a link, set a new password from it, then sign in with it', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox();
+    try {
+      const states: AccountState['kind'][] = [];
+      const s = accountSession(localDevice(), client(device(env)), { onState: (st) => states.push(st.kind) });
+      await s.boot();
+      await s.signUp('matt@example.com', 'a-long-password', 'Corner King');
+      assert.equal(s.state.kind, 'signedIn');
+
+      await s.requestPasswordReset('matt@example.com');
+      await s.requestPasswordReset('someone-else@example.com'); // no error, no email
+      assert.equal(mail.sent.length, 1);
+
+      // The link opens in this same browser: the reset ends this session too.
+      await s.resetPassword(mail.lastToken(), 'a-brand-new-password');
+      assert.equal(s.state.kind, 'signedOut');
+      await assert.rejects(s.signIn('matt@example.com', 'a-long-password'),
+        (e: unknown) => e instanceof AccountError && e.status === 401);
+      await s.signIn('matt@example.com', 'a-brand-new-password');
+      assert.equal(s.state.kind, 'signedIn');
+    } finally {
+      mail.restore();
+    }
+  });
+
+  test('a used or made-up link says so in words the page can show', async () => {
+    const { env } = server(RESET_ENV);
+    const s = accountSession(localDevice(), client(device(env)));
+    await s.boot();
+    await assert.rejects(s.resetPassword('not-a-real-token', 'a-brand-new-password'),
+      (e: unknown) => e instanceof AccountError && accountErrorMessage(e) === RESET_LINK_EXPIRED);
   });
 });

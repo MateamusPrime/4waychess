@@ -84,9 +84,12 @@
 
   /* Account (shown only when the deployment has accounts set up) */
   #account { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--panel-brd); }
-  #account[hidden], #accountIn[hidden], #authForm[hidden] { display: none; }
-  #authForm { display: grid; gap: 6px; }
-  #authForm input { width: 100%; min-width: 0; }
+  #account[hidden], #accountIn[hidden], #authForm[hidden], #resetForm[hidden], #forgot[hidden] { display: none; }
+  #authForm, #resetForm { display: grid; gap: 6px; }
+  #authForm input, #resetForm input { width: 100%; min-width: 0; }
+  .linkish { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px;
+             cursor: pointer; justify-self: start; }
+  .linkish:hover { text-decoration: underline; }
   #accountWho { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
   #accountMsg:empty { display: none; }
 
@@ -203,6 +206,17 @@
             <div class="row" style="gap:6px">
               <button type="submit" class="primary" id="signIn">Sign in</button>
               <button type="button" id="signUp">Create account</button>
+            </div>
+            <button type="button" class="linkish" id="forgot" hidden>Forgot password?</button>
+          </form>
+          <form id="resetForm" hidden>
+            <div class="sub" style="margin:0">Choose a new password for your account.</div>
+            <input id="resetPassword" type="password" autocomplete="new-password"
+                   placeholder="New password (8 or more characters)" aria-label="New password"
+                   required minlength="8" maxlength="128">
+            <div class="row" style="gap:6px">
+              <button type="submit" class="primary" id="resetSave">Save new password</button>
+              <button type="button" id="resetCancel">Cancel</button>
             </div>
           </form>
           <div class="row" id="accountIn" hidden style="gap:6px">

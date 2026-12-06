@@ -17,9 +17,11 @@ export { localPersistence, memoryKV, storageKV } from './local.ts';
 export { outcomeFromRecord, recomputeLadder } from './rating-bridge.ts';
 
 export type {
-  Account, AccountSession, AccountSessionHooks, AccountState, AccountsClient, ClaimResult, FetchLike,
+  Account, AccountFeatures, AccountSession, AccountSessionHooks, AccountState, AccountsClient,
+  ClaimResult, FetchLike,
   SyncResult,
 } from './cloud.ts';
 export {
-  AccountError, CLAIM_BATCH, accountErrorMessage, accountSession, accountsClient, syncAccount,
+  AccountError, CLAIM_BATCH, RESET_LINK_EXPIRED, accountErrorMessage, accountSession, accountsClient,
+  syncAccount,
 } from './cloud.ts';

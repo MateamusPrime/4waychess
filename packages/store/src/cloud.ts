@@ -46,12 +46,27 @@ export interface ClaimResult {
   skipped: number;
 }
 
+/** What this deployment offers. Both false when the API is absent or unconfigured. */
+export interface AccountFeatures {
+  accounts: boolean;
+  /** Reset links can be emailed (the deployment has an email sender configured). */
+  passwordReset: boolean;
+}
+
 export interface AccountsClient {
+  features(): Promise<AccountFeatures>;
   /** Whether this deployment has accounts set up. False when the API is absent or unconfigured. */
   available(): Promise<boolean>;
   signUp(input: { email: string; password: string; name: string }): Promise<Account>;
   signIn(input: { email: string; password: string }): Promise<Account>;
   signOut(): Promise<void>;
+  /**
+   * Email a reset link to this address if it has an account. Answers the same either way, so
+   * the reply never says whether an address is registered.
+   */
+  requestPasswordReset(email: string): Promise<void>;
+  /** Set a new password with the token from a reset link. Signs the account out everywhere. */
+  resetPassword(token: string, newPassword: string): Promise<void>;
   /** The signed-in account, or null. */
   me(): Promise<Account | null>;
   rename(name: string): Promise<Account>;
@@ -62,6 +77,8 @@ export interface AccountsClient {
   saveGame(record: GameRecord): Promise<void>;
   claim(input: { guestId: string; games: GameRecord[]; settings: UserSettings | null }): Promise<ClaimResult>;
 }
+
+export const RESET_LINK_EXPIRED = 'This reset link has expired or was already used. Ask for a new one.';
 
 export function accountsClient(fetchFn: FetchLike, base = ''): AccountsClient {
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -98,13 +115,17 @@ export function accountsClient(fetchFn: FetchLike, base = ''): AccountsClient {
     ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
   const client: AccountsClient = {
-    async available() {
+    async features() {
       try {
-        const h = await call<{ accounts?: unknown }>('/api/health');
-        return h?.accounts === true;
+        const h = await call<{ accounts?: unknown; passwordReset?: unknown }>('/api/health');
+        const accounts = h?.accounts === true;
+        return { accounts, passwordReset: accounts && h?.passwordReset === true };
       } catch {
-        return false;
+        return { accounts: false, passwordReset: false };
       }
+    },
+    async available() {
+      return (await client.features()).accounts;
     },
     async signUp({ email, password, name }) {
       await call('/api/auth/sign-up/email', send('POST', { email, password, name }));
@@ -120,6 +141,19 @@ export function accountsClient(fetchFn: FetchLike, base = ''): AccountsClient {
     },
     async signOut() {
       await call('/api/auth/sign-out', send('POST', {}));
+    },
+    async requestPasswordReset(email) {
+      await call('/api/auth/request-password-reset', send('POST', { email }));
+    },
+    async resetPassword(token, newPassword) {
+      try {
+        await call('/api/auth/reset-password', send('POST', { token, newPassword }));
+      } catch (e) {
+        if (e instanceof AccountError && e.status === 400 && /invalid token/i.test(e.message)) {
+          throw new AccountError(400, RESET_LINK_EXPIRED);
+        }
+        throw e;
+      }
     },
     async me() {
       try {
@@ -267,11 +301,16 @@ export interface AccountSessionHooks {
 
 export interface AccountSession {
   readonly state: AccountState;
+  /** Whether "Forgot password?" can be offered (known after boot). */
+  readonly canResetPassword: boolean;
   /** Find out whether accounts are set up and whether this browser is signed in; sync if so. */
   boot(): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
   signUp(email: string, password: string, name: string): Promise<void>;
   signOut(): Promise<void>;
+  requestPasswordReset(email: string): Promise<void>;
+  /** Set a new password from a reset link. Every session ends, so this browser is signed out too. */
+  resetPassword(token: string, newPassword: string): Promise<void>;
   /** Sync now (single-flight: a sync already running is joined, not repeated). */
   sync(): Promise<SyncResult | null>;
   /** Mirror a finished game. A failure is harmless: the next sync sends it. */
@@ -301,6 +340,7 @@ export function accountSession(
   local: Persistence, client: AccountsClient, hooks: AccountSessionHooks = {},
 ): AccountSession {
   let state: AccountState = { kind: 'unavailable' };
+  let canResetPassword = false;
   let running: Promise<SyncResult | null> | null = null;
 
   const setState = (next: AccountState): void => {
@@ -319,8 +359,13 @@ export function accountSession(
     get state() {
       return state;
     },
+    get canResetPassword() {
+      return canResetPassword;
+    },
     async boot() {
-      if (!(await client.available())) {
+      const features = await client.features();
+      canResetPassword = features.passwordReset;
+      if (!features.accounts) {
         setState({ kind: 'unavailable' });
         return;
       }
@@ -350,6 +395,13 @@ export function accountSession(
     async signOut() {
       await client.signOut();
       setState({ kind: 'signedOut' });
+    },
+    async requestPasswordReset(email) {
+      await client.requestPasswordReset(email);
+    },
+    async resetPassword(token, newPassword) {
+      await client.resetPassword(token, newPassword);
+      if (state.kind === 'signedIn') setState({ kind: 'signedOut' });
     },
     sync() {
       if (running !== null) return running;

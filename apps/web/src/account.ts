@@ -1,7 +1,10 @@
 /**
- * Account panel: sign in, create an account, sign out. The panel stays hidden unless the
+ * Account panel: sign in, create an account, sign out, reset a forgotten password. The panel
+ * stays hidden unless the
  * deployment has accounts set up (`/api/health` says so), so the static site without its API
- * looks and plays exactly as before.
+ * looks and plays exactly as before. "Forgot password?" shows only when the deployment can send
+ * email. A reset link opens the page at #reset=TOKEN; the token is taken out of the address bar
+ * at once and the new-password form is shown.
  *
  * All the account logic lives in @4wc/store's accountSession (and is tested there against the
  * real API); this file only binds it to the page.
@@ -31,6 +34,19 @@ export function mountAccountPanel(persistence: Persistence, hooks: AccountPanelH
   const who = $('accountWho');
   const signOutBtn = $<HTMLButtonElement>('signOut');
   const msg = $('accountMsg');
+  const forgotBtn = $<HTMLButtonElement>('forgot');
+  const resetForm = $<HTMLFormElement>('resetForm');
+  const resetPassword = $<HTMLInputElement>('resetPassword');
+  const resetSave = $<HTMLButtonElement>('resetSave');
+  const resetCancel = $<HTMLButtonElement>('resetCancel');
+
+  // A reset link: keep the token in memory only, out of the address bar and history.
+  let resetToken: string | null = null;
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has('reset')) {
+    resetToken = hash.get('reset') || null;
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 
   const say = (text: string): void => {
     msg.textContent = text;
@@ -38,13 +54,17 @@ export function mountAccountPanel(persistence: Persistence, hooks: AccountPanelH
 
   const render = (state: AccountState): void => {
     panel.hidden = state.kind === 'unavailable';
-    form.hidden = state.kind !== 'signedOut';
-    signedIn.hidden = state.kind !== 'signedIn';
+    const resetting = resetToken !== null && state.kind !== 'unavailable';
+    resetForm.hidden = !resetting;
+    form.hidden = resetting || state.kind !== 'signedOut';
+    // Read only after boot has run, by which time `session` is assigned.
+    forgotBtn.hidden = !session.canResetPassword;
+    signedIn.hidden = resetting || state.kind !== 'signedIn';
     if (state.kind === 'signedIn') who.textContent = state.account.email;
     hooks.onState(state);
   };
 
-  const session = accountSession(
+  const session: AccountSession = accountSession(
     persistence,
     accountsClient((input, init) => fetch(input, init)),
     {
@@ -62,8 +82,9 @@ export function mountAccountPanel(persistence: Persistence, hooks: AccountPanelH
   );
 
   const busy = (on: boolean): void => {
-    for (const b of [signInBtn, signUpBtn, signOutBtn]) b.disabled = on;
+    for (const b of [signInBtn, signUpBtn, signOutBtn, forgotBtn, resetSave, resetCancel]) b.disabled = on;
   };
+
 
   const attempt = async (what: 'in' | 'up'): Promise<void> => {
     if (!form.reportValidity()) return;
@@ -98,11 +119,55 @@ export function mountAccountPanel(persistence: Persistence, hooks: AccountPanelH
       .finally(() => busy(false));
   });
 
+  forgotBtn.addEventListener('click', () => {
+    if (!email.reportValidity()) {
+      say('Enter your email above, then tap "Forgot password?" again.');
+      return;
+    }
+    busy(true);
+    say('Sending…');
+    void session.requestPasswordReset(email.value.trim())
+      .then(() => say("If there's an account for that email, a reset link is on its way. It works for one hour."))
+      .catch((e: unknown) => say(accountErrorMessage(e)))
+      .finally(() => busy(false));
+  });
+
+  resetForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (resetToken === null || !resetForm.reportValidity()) return;
+    busy(true);
+    say('Saving…');
+    void session.resetPassword(resetToken, resetPassword.value)
+      .then(() => {
+        resetToken = null;
+        resetPassword.value = '';
+        render(session.state);
+        say('Password changed. Sign in with your new password.');
+        email.focus();
+      })
+      .catch((err: unknown) => say(accountErrorMessage(err)))
+      .finally(() => busy(false));
+  });
+  resetCancel.addEventListener('click', () => {
+    resetToken = null;
+    resetPassword.value = '';
+    say('');
+    render(session.state);
+  });
+
   // Coming back to the tab is a good moment to pick up games played on another device.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && session.state.kind === 'signedIn') void session.sync();
   });
 
-  void session.boot();
+  void session.boot().then(() => {
+    if (resetToken !== null && session.state.kind !== 'unavailable') {
+      say('');
+      resetForm.scrollIntoView({ block: 'center' });
+      resetPassword.focus();
+    } else if (resetToken !== null) {
+      resetToken = null;
+    }
+  });
   return session;
 }

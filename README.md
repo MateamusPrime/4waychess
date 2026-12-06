@@ -158,7 +158,25 @@ Password sign-in hashes with PBKDF2 (100,000 rounds). Sign-up works on Workers' 
 plan (checked on the live site, December 2026), which allows 10 ms of CPU per request.
 If sign-ins ever start failing with Cloudflare error 1102, move to Workers Paid or lower
 `PBKDF2_ITERATIONS` in `apps/api/src/password.ts` (old hashes keep working). There is no
-password reset or account deletion yet; reset needs an email sender.
+account deletion yet.
+
+### Password reset
+
+Off until the site can send email. "Forgot password?" emails a link that works once, for
+one hour, and signs the account out everywhere when used. Emails go through
+[Resend](https://resend.com) (free plan: 3,000 a month, 100 a day), because Pages
+Functions can't use Cloudflare's `send_email` binding and Cloudflare's own Email Service
+only emails people outside the account on Workers Paid. To turn it on:
+
+1. Verify a domain you own in Resend (it gives you DNS records to add) and create an
+   API key with sending access.
+2. In the Pages project, under Settings > Variables and Secrets, add two secrets for
+   Production: `RESEND_API_KEY` (the key) and `EMAIL_FROM` (for example
+   `4-Way Chess <noreply@yourdomain.com>`, on the verified domain).
+3. Redeploy. `/api/health` then reports `"passwordReset": true` and the link appears.
+
+A failed send is logged in the Pages function logs; the page never says whether an
+address has an account.
 
 ## License
 

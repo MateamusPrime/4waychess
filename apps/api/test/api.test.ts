@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { handle } from '../src/handler.ts';
-import { ORIGIN, device, jsonInit, record, server } from './harness.ts';
+import { ORIGIN, RESET_ENV, device, jsonInit, mailbox, record, server } from './harness.ts';
 import { MIGRATIONS_DIR, sqliteD1, sqliteD1Like } from './sqlite-d1.ts';
 import type { TestFetch } from './harness.ts';
 
@@ -16,10 +16,10 @@ const read = async (r: Response): Promise<any> => r.json(); // eslint-disable-li
 describe('configuration', () => {
   test('health reports whether accounts are set up', async () => {
     const off = await handle(new Request(`${ORIGIN}/api/health`), {});
-    assert.deepEqual(await off.json(), { ok: true, accounts: false });
+    assert.deepEqual(await off.json(), { ok: true, accounts: false, passwordReset: false });
     const { env } = server();
     const on = await handle(new Request(`${ORIGIN}/api/health`), env);
-    assert.deepEqual(await on.json(), { ok: true, accounts: true });
+    assert.deepEqual(await on.json(), { ok: true, accounts: true, passwordReset: false });
   });
 
   test('without a database every other route is 503, never a crash', async () => {
@@ -346,5 +346,145 @@ describe('rate limiting', () => {
     assert.ok(statuses.includes(429), `expected a 429 among ${statuses.join(',')}`);
     const n = (d1.sqlite.prepare('select count(*) as n from "rateLimit"').get() as { n: number }).n;
     assert.ok(n > 0, 'the counter lives in the database, shared by every isolate');
+  });
+});
+
+describe('password reset', () => {
+  const request = (f: TestFetch, email: string, ip = '198.51.100.1') => f('/api/auth/request-password-reset', {
+    ...jsonInit('POST', { email }),
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+  });
+  const reset = (f: TestFetch, token: string, newPassword: string) =>
+    f('/api/auth/reset-password', jsonInit('POST', { token, newPassword }));
+  const signIn = (f: TestFetch, password: string) =>
+    f('/api/auth/sign-in/email', jsonInit('POST', { email: 'matt@example.com', password }));
+  const health = async (env: Parameters<typeof handle>[1]) =>
+    read(await handle(new Request(`${ORIGIN}/api/health`), env));
+
+  test('stays off until both email secrets are set, and says so in /api/health', async () => {
+    for (const extra of [{}, { RESEND_API_KEY: 'k' }, { EMAIL_FROM: 'a@example.com' }, { RESEND_API_KEY: ' ', EMAIL_FROM: 'a@example.com' }]) {
+      const { env } = server(extra);
+      assert.equal((await health(env)).passwordReset, false, JSON.stringify(extra));
+      const mail = mailbox();
+      try {
+        const f = device(env);
+        await signUp(f);
+        const r = await request(f, 'matt@example.com');
+        assert.equal(r.status, 400);
+        assert.equal((await read(r)).code, 'RESET_PASSWORD_DISABLED');
+        assert.equal(mail.sent.length, 0);
+      } finally {
+        mail.restore();
+      }
+    }
+    assert.equal((await health({ ...RESET_ENV })).passwordReset, false, 'no database, no reset');
+    assert.equal((await health(server(RESET_ENV).env)).passwordReset, true);
+  });
+
+  test('a reset link sets a new password, works once, and signs the account out everywhere', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox();
+    try {
+      const phone = device(env);
+      await signUp(phone);
+      const laptop = device(env);
+      assert.equal((await signIn(laptop, 'a-long-password')).status, 200);
+
+      const stranger = device(env);
+      const r = await request(stranger, 'matt@example.com');
+      assert.equal(r.status, 200);
+      assert.equal(mail.sent.length, 1);
+      const sent = mail.sent[0]!;
+      assert.equal(sent.authorization, 'Bearer re_test_key');
+      assert.equal(sent.from, RESET_ENV.EMAIL_FROM);
+      assert.deepEqual(sent.to, ['matt@example.com']);
+      assert.match(sent.subject, /reset/i);
+      const token = mail.lastToken();
+      assert.ok(sent.text.includes(`${ORIGIN}/#reset=${token}`), 'the link opens the site itself');
+      assert.ok(sent.html.includes(`${ORIGIN}/#reset=${token}`));
+
+      assert.equal((await reset(stranger, token, 'short')).status, 400, 'the usual length rule applies');
+      const ok = await reset(stranger, token, 'a-brand-new-password');
+      assert.equal(ok.status, 200);
+      assert.equal((await reset(stranger, token, 'yet-another-password')).status, 400, 'a link works once');
+
+      // Every existing session ended with the old password.
+      assert.equal((await phone('/api/me')).status, 401);
+      assert.equal((await laptop('/api/me')).status, 401);
+      const fresh = device(env);
+      assert.equal((await signIn(fresh, 'a-long-password')).status, 401);
+      assert.equal((await signIn(fresh, 'a-brand-new-password')).status, 200);
+      assert.equal((await fresh('/api/me')).status, 200);
+    } finally {
+      mail.restore();
+    }
+  });
+
+  test('the reply is the same whether or not the address has an account', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox();
+    try {
+      const f = device(env);
+      await signUp(f);
+      const known = await request(device(env), 'matt@example.com', '198.51.100.2');
+      const unknown = await request(device(env), 'nobody@example.com', '198.51.100.3');
+      assert.equal(known.status, unknown.status);
+      assert.deepEqual(await read(known), await read(unknown));
+      assert.equal(mail.sent.length, 1, 'only the real account gets an email');
+    } finally {
+      mail.restore();
+    }
+  });
+
+  test('a refused email is logged, not shown, so the reply still gives nothing away', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox({ status: 500 });
+    const errors: unknown[] = [];
+    const realError = console.error;
+    console.error = (...a: unknown[]) => { errors.push(a.join(' ')); };
+    try {
+      await signUp(device(env));
+      const r = await request(device(env), 'matt@example.com');
+      assert.equal(r.status, 200);
+      assert.equal(mail.sent.length, 1);
+      assert.ok(errors.some((e) => /password reset email failed/.test(String(e))));
+    } finally {
+      console.error = realError;
+      mail.restore();
+    }
+  });
+
+  test('with waitUntil, the email goes out after the reply', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox();
+    try {
+      await signUp(device(env));
+      const tasks: Promise<unknown>[] = [];
+      const r = await handle(new Request(`${ORIGIN}/api/auth/request-password-reset`, {
+        ...jsonInit('POST', { email: 'matt@example.com' }),
+        headers: { 'content-type': 'application/json', origin: ORIGIN },
+      }), env, (t) => tasks.push(t));
+      assert.equal(r.status, 200);
+      assert.equal(tasks.length, 1, 'the send was handed to waitUntil');
+      await Promise.all(tasks);
+      assert.equal(mail.sent.length, 1);
+    } finally {
+      mail.restore();
+    }
+  });
+
+  test('reset requests are throttled per address', async () => {
+    const { env } = server(RESET_ENV);
+    const mail = mailbox();
+    try {
+      await signUp(device(env));
+      const f = device(env);
+      const statuses: number[] = [];
+      for (let i = 0; i < 5; i++) statuses.push((await request(f, 'matt@example.com', '203.0.113.50')).status);
+      assert.ok(statuses.includes(429), `expected a 429 among ${statuses.join(',')}`);
+      assert.ok(mail.sent.length <= 3);
+    } finally {
+      mail.restore();
+    }
   });
 });
